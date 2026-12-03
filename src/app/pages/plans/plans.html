@@ -154,14 +154,14 @@
                                         <!-- Multi-chapter day: sub-accordion -->
                                         <p-accordion [multiple]="true" [value]="[]" class="day-sub-accordion" [ngClass]="{'mb-1': i < tab.days.length - 1}" animationDuration="0">
                                             <p-accordion-panel [value]="day.label">
-                                                <p-accordion-header>
+                                                    <p-accordion-header [attr.id]="'day-' + tab.week + '-' + i">
                                                     <div class="w-full flex justify-content-between pr-2 cursor-pointer gap-2 align-items-center">
                                                         <span class="flex gap-2 align-items-center" [ngClass]="{'read': utils.isEntireDayRead(day.chapters)}">
                                                             <p-checkbox [binary]="true" [ngModel]="utils.isEntireDayRead(day.chapters)" (click)="toggleDay($event, day.chapters)" onkeydown=""></p-checkbox>
                                                             <h3 class="m-0">{{ i18n.translateLabel(day.label) }}</h3>
                                                         </span>
                                                         <span class="day-actions">
-                                                            <i class="pi pi-book day-action-btn" [pTooltip]="i18n.t('common.readAction')" tooltipPosition="left" (click)="$event.stopPropagation(); readFirstUnread(day.chapters)" onkeydown=""></i>
+                                                            <i class="pi pi-book day-action-btn" [pTooltip]="i18n.t('common.readAction')" tooltipPosition="left" (click)="$event.stopPropagation(); readFirstUnread(day.chapters, i, tab)" onkeydown=""></i>
                                                             <i class="pi pi-comment day-action-btn" [pTooltip]="i18n.t('common.notes')" tooltipPosition="left" (click)="$event.stopPropagation(); goToDay(i, tab)" onkeydown=""></i>
                                                         </span>
                                                     </div>
@@ -185,7 +185,8 @@
                                         </p-accordion>
                                     } @else {
                                         <!-- Single-chapter day: flat row -->
-                                        <div class="flex justify-content-between cursor-pointer row"
+                                        <div [attr.id]="'day-' + tab.week + '-' + i"
+                                            class="flex justify-content-between cursor-pointer row"
                                             [style.padding-right.px]="day.chapters.length === 1 ? 36 : null"
                                             [ngClass]="{'mb-1': i < tab.days.length - 1}"
                                             (click)="toggleDay($event, day.chapters)" onkeydown="">
@@ -194,7 +195,7 @@
                                                 <h3 class="m-0">{{ i18n.translateLabel(day.label) }}</h3>
                                             </span>
                                             <span class="day-actions">
-                                                <i class="pi pi-book day-action-btn" [pTooltip]="i18n.t('common.readAction')" tooltipPosition="left" (click)="$event.stopPropagation(); readFirstUnread(day.chapters)" onkeydown=""></i>
+                                                <i class="pi pi-book day-action-btn" [pTooltip]="i18n.t('common.readAction')" tooltipPosition="left" (click)="$event.stopPropagation(); readFirstUnread(day.chapters, i, tab)" onkeydown=""></i>
                                                 <i class="pi pi-comment day-action-btn" [pTooltip]="i18n.t('common.notes')" tooltipPosition="left" (click)="$event.stopPropagation(); goToDay(i, tab)" onkeydown=""></i>
                                             </span>
                                         </div>

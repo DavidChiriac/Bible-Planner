@@ -40,6 +40,8 @@ export class Plans {
   private readonly firebase = inject(FirebaseService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly planScrollStateKey = 'bible-planner-plan-scroll-state';
+  private planScrollRestored = false;
 
   private localDateStr(date: Date): string {
     const y = date.getFullYear();
@@ -61,8 +63,18 @@ export class Plans {
       if (this.openWeeksInitialized) return;
       const bookmarked = this.bookmarkedWeeksForPlan();
       untracked(() => {
-        this.openWeeks.set(bookmarked);
+        const saved = this.restoreSavedPlanScrollState(false);
+        const groupedByBook = this.utils.customPlanConfig()?.groupByBook === true;
+        this.openWeeks.set(saved && !groupedByBook ? saved.openWeeks : groupedByBook ? [] : bookmarked);
         this.openWeeksInitialized = true;
+        if (saved) {
+          this.openWeeks.update(openWeeks =>
+            openWeeks.includes(saved.targetWeek)
+              ? openWeeks
+              : [...openWeeks, saved.targetWeek]
+          );
+          this.restorePlanScroll(saved.targetWeek, saved.targetDay);
+        }
       });
     }, { allowSignalWrites: true });
 
@@ -216,7 +228,59 @@ export class Plans {
   private openWeeksInitialized = false;
 
   onWeeksChange(event: unknown) {
-    this.openWeeks.set(event as number[]);
+    const nextOpenWeeks = event as number[];
+    const previousOpenWeeks = this.openWeeks();
+    const newlyOpenedWeek = nextOpenWeeks.find(
+      week => !previousOpenWeeks.includes(week)
+    );
+
+    this.openWeeks.set(nextOpenWeeks);
+
+    if (newlyOpenedWeek !== undefined) {
+      this.centerFirstUnreadDay(newlyOpenedWeek);
+    }
+  }
+
+  private centerFirstUnreadDay(weekNumber: number): void {
+    const week = this.weeks().find(item => item.week === weekNumber);
+    if (!week) return;
+
+    let lastReadDayIndex = -1;
+    const firstUnreadDayIndex = week.days.findIndex((day, index) => {
+      const isRead = day.chapters.every(chapter =>
+        this.utils.isChapterRead(chapter)
+      );
+      if (isRead) lastReadDayIndex = index;
+      return !isRead;
+    });
+
+    let targetDayIndex = week.days.findIndex((day, index) =>
+      index > lastReadDayIndex
+      && !day.chapters.every(chapter => this.utils.isChapterRead(chapter))
+    );
+    if (targetDayIndex < 0) targetDayIndex = firstUnreadDayIndex;
+    if (targetDayIndex < 0) return;
+
+    let attempts = 0;
+    const centerAfterExpansion = () => {
+      requestAnimationFrame(() => {
+        const dayElement = document.getElementById(`day-${weekNumber}-${targetDayIndex}`);
+        if (!dayElement) {
+          if (attempts++ < 20) {
+            setTimeout(centerAfterExpansion, 50);
+          }
+          return;
+        }
+
+        dayElement.scrollIntoView({ block: 'center', behavior: 'smooth' });
+
+        setTimeout(() => {
+          dayElement.scrollIntoView({ block: 'center', behavior: 'auto' });
+        }, 350);
+      });
+    };
+
+    centerAfterExpansion();
   }
 
   bookmarkedWeeksForPlan = computed(() => {
@@ -230,6 +294,7 @@ export class Plans {
   }
 
   goToDay(dayIndex: number , tab: {week: number}) {
+    this.savePlanScrollState(tab.week, dayIndex);
     this.router.navigate(['/day'], { queryParams: { day: dayIndex, week: tab.week } });
   }
 
@@ -294,6 +359,81 @@ export class Plans {
     });
   }
 
+  private savePlanScrollState(targetWeek?: number, targetDay?: number): void {
+    if (typeof window === 'undefined' || typeof sessionStorage === 'undefined') return;
+    const target = targetWeek !== undefined && targetDay !== undefined
+      ? { targetWeek, targetDay }
+      : this.findFirstPlanLocation();
+    sessionStorage.setItem(this.planScrollStateKey, JSON.stringify({
+      openWeeks: this.openWeeks(),
+      ...target,
+    }));
+  }
+
+  private findFirstPlanLocation(): { targetWeek: number; targetDay: number } {
+    for (const week of this.weeks()) {
+      if (week.days.length > 0) {
+        return { targetWeek: week.week, targetDay: 0 };
+      }
+    }
+    return { targetWeek: 0, targetDay: 0 };
+  }
+
+  private findChapterLocation(chapter: string): { targetWeek: number; targetDay: number } | null {
+    for (const week of this.weeks()) {
+      const dayIndex = week.days.findIndex(day => day.chapters.includes(chapter));
+      if (dayIndex >= 0) return { targetWeek: week.week, targetDay: dayIndex };
+    }
+    return null;
+  }
+
+  private restoreSavedPlanScrollState(updateOpenWeeks: boolean): {
+    openWeeks: number[];
+    targetWeek: number;
+    targetDay: number;
+  } | null {
+    if (typeof sessionStorage === 'undefined') return null;
+    try {
+      const saved = sessionStorage.getItem(this.planScrollStateKey);
+      if (!saved) return null;
+      const state = JSON.parse(saved) as {
+        openWeeks: number[];
+        targetWeek: number;
+        targetDay: number;
+      };
+      if (!Array.isArray(state.openWeeks)
+        || typeof state.targetWeek !== 'number'
+        || typeof state.targetDay !== 'number') return null;
+      if (updateOpenWeeks) this.openWeeks.set(state.openWeeks);
+      return state;
+    } catch {
+      return null;
+    }
+  }
+
+  private restorePlanScroll(targetWeek: number, targetDay: number): void {
+    if (this.planScrollRestored || typeof window === 'undefined') return;
+    this.planScrollRestored = true;
+
+    const centerTarget = (attempt: number) => {
+      requestAnimationFrame(() => {
+        const dayElement = document.getElementById(`day-${targetWeek}-${targetDay}`);
+        if (dayElement) {
+          dayElement.scrollIntoView({ block: 'center', behavior: 'auto' });
+          sessionStorage.removeItem(this.planScrollStateKey);
+          return;
+        }
+        if (attempt < 8) {
+          setTimeout(() => centerTarget(attempt + 1), 40);
+        } else {
+          sessionStorage.removeItem(this.planScrollStateKey);
+        }
+      });
+    };
+
+    centerTarget(0);
+  }
+
   async removeBookmark(tab: { week: number }) {
     this.utils.favouriteWeeks.update(weeks => weeks.filter(w => w !== tab.week));
     await this.firebase.deleteFavouriteWeek(tab.week);
@@ -317,15 +457,20 @@ export class Plans {
   }
 
   readChapter(chapter: string) {
+    const location = this.findChapterLocation(chapter);
+    this.savePlanScrollState(location?.targetWeek, location?.targetDay);
     this.router.navigate(['/reader'], { queryParams: { chapter, source: 'plan' } });
   }
 
-  readFirstUnread(chapters: string[]) {
+  readFirstUnread(chapters: string[], dayIndex: number, tab: {week: number}) {
+    this.savePlanScrollState(tab.week, dayIndex);
     const first = chapters.find(ch => !this.utils.isChapterRead(ch)) ?? chapters[0];
     this.readChapter(first);
   }
 
   goToChapterNotes(chapter: string) {
+    const location = this.findChapterLocation(chapter);
+    this.savePlanScrollState(location?.targetWeek, location?.targetDay);
     this.router.navigate(['/day'], { queryParams: { chapter } });
   }
 

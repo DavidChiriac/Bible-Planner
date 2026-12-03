@@ -18,7 +18,7 @@ export const appConfig: ApplicationConfig = {
   providers: [
     provideZonelessChangeDetection(),
     provideAppInitializer(() => { inject(ThemeService); }),
-    provideRouter(routes, withInMemoryScrolling({ scrollPositionRestoration: 'enabled' }), ...(environment.production ? [withHashLocation()] : [])),
+    provideRouter(routes, withInMemoryScrolling({ scrollPositionRestoration: 'disabled' }), ...(environment.production ? [withHashLocation()] : [])),
     provideFirebaseApp(() => initializeApp(environment.firebase)),
     provideDatabase(() => getDatabase(getApp())),
     provideAuth(() => getAuth(getApp())),
