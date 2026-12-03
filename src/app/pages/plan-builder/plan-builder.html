@@ -173,7 +173,11 @@
         @for (bookGroup of preview(); track bookGroup.week) {
           <div class="preview-week">
             <div class="preview-week-header">
-              <strong>{{ groupByBook ? i18n.bookTitle(bookGroup.book ?? '') : i18n.t('home.weekFull', { n: bookGroup.week }) }}</strong>
+              <strong>{{ groupByBook
+                ? bookGroup.book
+                  ? i18n.bookTitle(bookGroup.book)
+                  : i18n.translateLabel(bookGroup.label)
+                : i18n.t('home.weekFull', { n: bookGroup.week }) }}</strong>
               @if (!groupByBook) {
                 <span class="preview-week-label">{{ i18n.translateLabel(bookGroup.label) }}</span>
               }

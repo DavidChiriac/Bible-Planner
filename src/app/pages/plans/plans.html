@@ -117,6 +117,8 @@
                                     <span class="flex gap-2" [ngClass]="utils.isMobile() ? 'flex-column align-items-start' : 'align-items-center'">
                                         @if (utils.customPlanConfig()?.groupByBook && tab.book) {
                                             <h4 class="m-0">{{ i18n.bookTitle(tab.book) }}</h4>
+                                        } @else if (utils.customPlanConfig()?.groupByBook) {
+                                            <h4 class="m-0">{{ i18n.translateLabel(tab.label) }}</h4>
                                         } @else if (utils.isMobile()) {
                                             <h4 class="m-0">
                                                 {{ i18n.t('home.weekShort', { n: tab.week }) }}

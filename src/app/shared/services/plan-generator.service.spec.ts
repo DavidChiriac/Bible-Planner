@@ -111,6 +111,7 @@ describe('PlanGeneratorService', () => {
       expect(allDays).toHaveLength(1);
       expect(allDays[0].chapters).toEqual(['2 Ioan 1', '3 Ioan 1', 'Iuda 1']);
       expect(allDays[0].label).toBe('2 Ioan 1, 3 Ioan 1, Iuda 1');
+      expect(plan[0].label).toBe('2 Ioan - Iuda');
     });
 
     it('groups new plans by book and keeps all of a book’s reading days together', () => {

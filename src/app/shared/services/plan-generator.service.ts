@@ -323,7 +323,9 @@ export class PlanGeneratorService {
       return {
         week: index + 1,
         ...(bookNames.length === 1 ? { book: bookNames[0] } : {}),
-        label: this.buildDayLabel(group),
+        label: bookNames.length === 1
+          ? this.buildDayLabel(group)
+          : `${bookNames[0]} - ${bookNames.at(-1)}`,
         days: this.distributeBookChapters(group, readingDays),
       };
     });
