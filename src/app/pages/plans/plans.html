@@ -154,9 +154,10 @@
                                 @for (day of tab.days; track day.label; let i = $index) {
                                     @if (day.chapters.length > 1) {
                                         <!-- Multi-chapter day: sub-accordion -->
+                                        <div [attr.id]="'day-' + tab.week + '-' + i">
                                         <p-accordion [multiple]="true" [value]="[]" class="day-sub-accordion" [ngClass]="{'mb-1': i < tab.days.length - 1}" animationDuration="0">
                                             <p-accordion-panel [value]="day.label">
-                                                    <p-accordion-header [attr.id]="'day-' + tab.week + '-' + i">
+                                                    <p-accordion-header>
                                                     <div class="w-full flex justify-content-between pr-2 cursor-pointer gap-2 align-items-center">
                                                         <span class="flex gap-2 align-items-center" [ngClass]="{'read': utils.isEntireDayRead(day.chapters)}">
                                                             <p-checkbox [binary]="true" [ngModel]="utils.isEntireDayRead(day.chapters)" (click)="toggleDay($event, day.chapters)" onkeydown=""></p-checkbox>
@@ -185,6 +186,7 @@
                                                 </p-accordion-content>
                                             </p-accordion-panel>
                                         </p-accordion>
+                                        </div>
                                     } @else {
                                         <!-- Single-chapter day: flat row -->
                                         <div [attr.id]="'day-' + tab.week + '-' + i"

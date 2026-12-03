@@ -415,23 +415,32 @@ export class Plans {
     if (this.planScrollRestored || typeof window === 'undefined') return;
     this.planScrollRestored = true;
 
-    const centerTarget = (attempt: number) => {
+    let attempts = 0;
+    const centerTarget = () => {
       requestAnimationFrame(() => {
         const dayElement = document.getElementById(`day-${targetWeek}-${targetDay}`);
-        if (dayElement) {
-          dayElement.scrollIntoView({ block: 'center', behavior: 'auto' });
-          sessionStorage.removeItem(this.planScrollStateKey);
+        if (!dayElement || dayElement.getBoundingClientRect().height === 0) {
+          if (attempts++ < 60) setTimeout(centerTarget, 50);
+          else sessionStorage.removeItem(this.planScrollStateKey);
           return;
         }
-        if (attempt < 8) {
-          setTimeout(() => centerTarget(attempt + 1), 40);
-        } else {
+
+        const center = () => {
+          const rect = dayElement.getBoundingClientRect();
+          const targetTop = window.scrollY + rect.top - (window.innerHeight - rect.height) / 2;
+          window.scrollTo({ top: Math.max(0, targetTop), behavior: 'auto' });
+        };
+
+        center();
+        setTimeout(center, 250);
+        setTimeout(() => {
+          center();
           sessionStorage.removeItem(this.planScrollStateKey);
-        }
+        }, 700);
       });
     };
 
-    centerTarget(0);
+    centerTarget();
   }
 
   async removeBookmark(tab: { week: number }) {
