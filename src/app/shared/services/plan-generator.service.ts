@@ -300,17 +300,65 @@ export class PlanGeneratorService {
     books: { title: string; chapters: string[] }[],
     totalDays: number
   ): IPlan[] {
-    const bookVerses = books.map(book =>
-      book.chapters.reduce((sum, chapter) => sum + getVerseCount(chapter), 0)
+    const totalVerses = books.reduce(
+      (sum, book) => sum + book.chapters.reduce((s, chapter) => s + getVerseCount(chapter), 0),
+      0
     );
-    const daysPerBook = this.allocateBookDays(bookVerses, totalDays);
+    const avgDailyVerses = totalVerses / totalDays;
+    const groups = this.mergeConsecutiveSmallBooks(books, avgDailyVerses);
+    const groupVerses = groups.map(group =>
+      group.reduce((sum, chapter) => sum + getVerseCount(chapter), 0)
+    );
+    const daysPerGroup = this.allocateDays(
+      groupVerses,
+      groupVerses.reduce((sum, verses) => sum + verses, 0),
+      totalDays
+    );
 
-    return books.map((book, index) => ({
-      week: index + 1,
-      book: book.title,
-      label: this.buildDayLabel(book.chapters),
-      days: this.distributeBookChapters(book.chapters, daysPerBook[index]),
-    }));
+    return groups.map((group, index) => {
+      const bookNames = [...new Set(group.map(chapter => this.parseChapter(chapter).book))];
+      const readingDays = bookNames.length === 1
+        ? daysPerGroup[index]
+        : 1;
+      return {
+        week: index + 1,
+        ...(bookNames.length === 1 ? { book: bookNames[0] } : {}),
+        label: this.buildDayLabel(group),
+        days: this.distributeBookChapters(group, readingDays),
+      };
+    });
+  }
+
+  private mergeConsecutiveSmallBooks(
+    books: { title: string; chapters: string[] }[],
+    avgDailyVerses: number
+  ): string[][] {
+    const groups: string[][] = [];
+    let smallBookGroup: string[] = [];
+
+    const flushSmallBooks = () => {
+      if (smallBookGroup.length > 0) {
+        groups.push(smallBookGroup);
+        smallBookGroup = [];
+      }
+    };
+
+    for (const book of books) {
+      const bookVerses = book.chapters.reduce(
+        (sum, chapter) => sum + getVerseCount(chapter),
+        0
+      );
+
+      if (bookVerses < avgDailyVerses) {
+        smallBookGroup.push(...book.chapters);
+      } else {
+        flushSmallBooks();
+        groups.push([...book.chapters]);
+      }
+    }
+
+    flushSmallBooks();
+    return groups;
   }
 
   private allocateBookDays(bookVerses: number[], totalDays: number): number[] {

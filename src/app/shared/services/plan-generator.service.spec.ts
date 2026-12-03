@@ -99,6 +99,20 @@ describe('PlanGeneratorService', () => {
       expect(allChapters.length).toBe(50);
     });
 
+    it('cumulates consecutive short books in grouped plans', () => {
+      const plan = service.generate({
+        books: ['2 Ioan', '3 Ioan', 'Iuda'],
+        days: 1,
+        places: 2,
+        groupByBook: true,
+      });
+
+      const allDays = plan.flatMap(group => group.days);
+      expect(allDays).toHaveLength(1);
+      expect(allDays[0].chapters).toEqual(['2 Ioan 1', '3 Ioan 1', 'Iuda 1']);
+      expect(allDays[0].label).toBe('2 Ioan 1, 3 Ioan 1, Iuda 1');
+    });
+
     it('groups new plans by book and keeps all of a book’s reading days together', () => {
       const plan = service.generate({
         books: ['Geneza', 'Exodul'],
@@ -116,16 +130,15 @@ describe('PlanGeneratorService', () => {
       }
     });
 
-    it('allocates at least one day per book when there are more books than configured days', () => {
+    it('cumulates consecutive short books even when there are few configured days', () => {
       const plan = service.generate({
         books: ['Geneza', 'Rut', 'Matei'],
         days: 1,
         groupByBook: true,
       });
 
-      expect(plan).toHaveLength(3);
-      expect(plan.every(group => group.days.length >= 1)).toBe(true);
-      expect(plan.reduce((total, group) => total + group.days.length, 0)).toBe(3);
+      expect(plan).toHaveLength(1);
+      expect(plan[0].days).toHaveLength(1);
       expect(plan.flatMap(group => group.days.flatMap(day => day.chapters))).toHaveLength(82);
     });
 
