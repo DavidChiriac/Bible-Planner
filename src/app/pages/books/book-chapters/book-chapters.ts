@@ -49,10 +49,18 @@ export class BookChapters {
 
   readCount = computed(() => {
     const chapters = this.book()?.chapters ?? [];
-    return chapters.filter(ch => this.utils.readSet().has(ch)).length;
+    return chapters.reduce(
+      (count, chapter) => count + (this.utils.readSet().has(chapter) ? this.utils.chapterPortionCount(chapter) : 0),
+      0
+    );
   });
 
-  totalCount = computed(() => this.book()?.chapters?.length ?? 0);
+  totalCount = computed(() =>
+    (this.book()?.chapters ?? []).reduce(
+      (count, chapter) => count + this.utils.chapterPortionCount(chapter),
+      0
+    )
+  );
 
   planBookChapters = computed(() => {
     const planSet = new Set(this.utils.planChaptersOrdered());

@@ -70,6 +70,69 @@ export function getVerseCount(chapterLabel: string): number {
   return VERSE_MAP[chapterLabel] ?? 0;
 }
 
+export function getVersePortionWeight(verseCount: number, versesPerPortion: number): number {
+  if (verseCount <= 0) return 0;
+  if (versesPerPortion <= 0) return 1;
+  const portions = verseCount / versesPerPortion;
+  return portions > 1 ? Math.ceil(portions) : portions;
+}
+
+export function getChapterPortionCount(verseCount: number, versesPerPortion: number): number {
+  if (verseCount <= 0 || versesPerPortion <= 0) return 1;
+  return Math.max(1, Math.ceil(verseCount / versesPerPortion));
+}
+
+export function partitionChaptersByVerseCount(chapters: string[], days: number): string[][] {
+  if (chapters.length === 0) return [];
+
+  const dayCount = Math.min(Math.floor(days), chapters.length);
+  if (dayCount <= 1) return [[...chapters]];
+
+  const prefixVerses = new Array<number>(chapters.length + 1);
+  prefixVerses[0] = 0;
+  for (let i = 0; i < chapters.length; i++) {
+    prefixVerses[i + 1] = prefixVerses[i] + getVerseCount(chapters[i]);
+  }
+
+  const targetVerses = prefixVerses[chapters.length] / dayCount;
+  const costs = Array.from({ length: dayCount + 1 }, () =>
+    new Array<number>(chapters.length + 1).fill(Infinity)
+  );
+  const previousEnds = Array.from({ length: dayCount + 1 }, () =>
+    new Array<number>(chapters.length + 1).fill(-1)
+  );
+  costs[0][0] = 0;
+
+  for (let daysUsed = 1; daysUsed <= dayCount; daysUsed++) {
+    const minEnd = daysUsed;
+    const maxEnd = chapters.length - (dayCount - daysUsed);
+    for (let end = minEnd; end <= maxEnd; end++) {
+      for (let start = daysUsed - 1; start < end; start++) {
+        const previousCost = costs[daysUsed - 1][start];
+        if (!Number.isFinite(previousCost)) continue;
+
+        const verses = prefixVerses[end] - prefixVerses[start];
+        const difference = verses - targetVerses;
+        const cost = previousCost + difference * difference;
+        if (cost < costs[daysUsed][end]) {
+          costs[daysUsed][end] = cost;
+          previousEnds[daysUsed][end] = start;
+        }
+      }
+    }
+  }
+
+  const partitions: string[][] = [];
+  let end = chapters.length;
+  for (let daysUsed = dayCount; daysUsed > 0; daysUsed--) {
+    const start = previousEnds[daysUsed][end];
+    partitions.push(chapters.slice(start, end));
+    end = start;
+  }
+
+  return partitions.reverse();
+}
+
 @Injectable({ providedIn: 'root' })
 export class PlanGeneratorService {
 
@@ -109,8 +172,7 @@ export class PlanGeneratorService {
     return excluded;
   }
 
-  /** Allocate days to each book proportionally by verse count,
-   *  then distribute each book's chapters evenly across its days.
+  /** Allocate days proportionally by verse volume, then distribute chapters evenly.
    *  Consecutive small books are merged into groups that share days. */
   private distributeByBookProportion(
     books: { title: string; chapters: string[] }[],
@@ -124,14 +186,15 @@ export class PlanGeneratorService {
     // Merge consecutive small books into groups
     const groups = this.mergeSmallBooks(books, avgDailyVerses);
 
-    // Compute verse totals per group
-    const groupVerses = groups.map(g =>
-      g.reduce((sum, ch) => sum + getVerseCount(ch), 0)
-    );
-    const groupTotalVerses = groupVerses.reduce((a, b) => a + b, 0);
+    if (groups.length > totalDays) {
+      return this.distributeBookChapters(books.flatMap(book => book.chapters), totalDays);
+    }
 
-    // Allocate days proportionally
-    const daysPerGroup = this.allocateDays(groupVerses, groupTotalVerses, totalDays);
+    const groupVerses = groups.map(group =>
+      group.reduce((sum, chapter) => sum + getVerseCount(chapter), 0)
+    );
+    const totalGroupVerses = groupVerses.reduce((sum, verses) => sum + verses, 0);
+    const daysPerGroup = this.allocateDays(groupVerses, totalGroupVerses, totalDays);
 
     // Distribute each group's chapters across its allocated days
     const allDays: { chapters: string[]; label: string }[] = [];
@@ -197,80 +260,32 @@ export class PlanGeneratorService {
     groups.push(group);
   }
 
-  /** Largest-remainder method to allocate integer days proportionally */
-  private allocateDays(bookVerses: number[], totalVerses: number, totalDays: number): number[] {
-    const exact = bookVerses.map(v => (v / totalVerses) * totalDays);
-    const floored = exact.map(v => Math.max(1, Math.floor(v))); // at least 1 day per book
-    let remaining = totalDays - floored.reduce((a, b) => a + b, 0);
+  /** Largest-remainder allocation with at least one day for each group. */
+  private allocateDays(groupVerses: number[], totalVerses: number, totalDays: number): number[] {
+    const remainingDays = totalDays - groupVerses.length;
+    const exact = groupVerses.map(verses => (verses / totalVerses) * remainingDays);
+    const allocated = exact.map(v => 1 + Math.floor(v));
+    let remaining = totalDays - allocated.reduce((a, b) => a + b, 0);
 
-    // Distribute remaining days by largest fractional remainder
-    const remainders = exact.map((v, i) => ({ i, r: v - floored[i] }));
+    const remainders = exact.map((v, i) => ({ i, r: v - Math.floor(v) }));
     remainders.sort((a, b) => b.r - a.r);
 
     for (const { i } of remainders) {
       if (remaining <= 0) break;
-      floored[i]++;
+      allocated[i]++;
       remaining--;
     }
 
-    return floored;
+    return allocated;
   }
 
-  /** Distribute one book's chapters evenly across N days by verse count */
+  /** Distribute contiguous chapters across days to minimize verse-count imbalance. */
   private distributeBookChapters(
     chapters: string[],
     bookDays: number
   ): { chapters: string[]; label: string }[] {
-    const count = chapters.length;
-    const daysActual = Math.min(bookDays, count);
-    if (daysActual <= 0) return [{ chapters, label: this.buildDayLabel(chapters) }];
-
-    const verses = chapters.map(ch => getVerseCount(ch));
-    const prefix = new Array<number>(count + 1);
-    prefix[0] = 0;
-    for (let i = 0; i < count; i++) {
-      prefix[i + 1] = prefix[i] + verses[i];
-    }
-
-    // Greedy with recalculated target: after each split, recompute
-    // the target based on remaining verses and remaining days
-    const days: { chapters: string[]; label: string }[] = [];
-    let startIdx = 0;
-
-    for (let d = 0; d < daysActual; d++) {
-      if (d === daysActual - 1) {
-        // Last day gets everything remaining
-        const slice = chapters.slice(startIdx);
-        days.push({ chapters: slice, label: this.buildDayLabel(slice) });
-        break;
-      }
-
-      const remainingVerses = prefix[count] - prefix[startIdx];
-      const remainingDays = daysActual - d;
-      const dayTarget = remainingVerses / remainingDays;
-
-      // Find the best split: the index where stopping minimizes
-      // the difference from dayTarget
-      let bestEnd = startIdx + 1;
-      let bestDiff = Infinity;
-
-      for (let end = startIdx + 1; end <= count - (remainingDays - 1); end++) {
-        const dayVerses = prefix[end] - prefix[startIdx];
-        const diff = Math.abs(dayVerses - dayTarget);
-        if (diff < bestDiff) {
-          bestDiff = diff;
-          bestEnd = end;
-        }
-        // Once we've passed the target, no point going further
-        if (dayVerses > dayTarget) break;
-      }
-
-      const slice = chapters.slice(startIdx, bestEnd);
-      days.push({ chapters: slice, label: this.buildDayLabel(slice) });
-      startIdx = bestEnd;
-    }
-
-    return days;
+    return partitionChaptersByVerseCount(chapters, bookDays)
+      .map(dayChapters => ({ chapters: dayChapters, label: this.buildDayLabel(dayChapters) }));
   }
 
   /** Group days into weeks of 7 */
@@ -317,16 +332,13 @@ export class PlanGeneratorService {
 
     return groups.map((group, index) => {
       const bookNames = [...new Set(group.map(chapter => this.parseChapter(chapter).book))];
-      const readingDays = bookNames.length === 1
-        ? daysPerGroup[index]
-        : 1;
       return {
         week: index + 1,
         ...(bookNames.length === 1 ? { book: bookNames[0] } : {}),
         label: bookNames.length === 1
           ? this.buildDayLabel(group)
           : `${bookNames[0]} - ${bookNames.at(-1)}`,
-        days: this.distributeBookChapters(group, readingDays),
+        days: this.distributeBookChapters(group, daysPerGroup[index]),
       };
     });
   }

@@ -20,8 +20,18 @@ export class BookCard {
 
   progress = computed(() => {
     const readSet = this.utils.readSet();
-    const readChaptersOfThisBook = this.book()?.chapters.filter((chapter) => readSet.has(chapter)) || [];
-    return (readChaptersOfThisBook.length / this.book()?.chapters.length!) * 100;
+    const chapters = this.book()?.chapters ?? [];
+    const total = chapters.reduce(
+      (sum, chapter) => sum + this.utils.chapterPortionCount(chapter),
+      0
+    );
+    if (total === 0) return 0;
+
+    const read = chapters.reduce(
+      (sum, chapter) => sum + (readSet.has(chapter) ? this.utils.chapterPortionCount(chapter) : 0),
+      0
+    );
+    return (read / total) * 100;
   });
 
   utils = inject(Utils);

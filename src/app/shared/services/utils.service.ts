@@ -8,11 +8,14 @@ import { BreakpointObserver } from '@angular/cdk/layout';
 import ChapterWithVerses from '../../../assets/jsons/biblia_ro_capitole_cu_versete_complete.json';
 import { HapticsService } from './haptics.service';
 import { WidgetService } from './widget.service';
-import { CustomPlanConfig, PlanGeneratorService } from './plan-generator.service';
+import { CustomPlanConfig, getChapterPortionCount, PlanGeneratorService } from './plan-generator.service';
 import { IPlan } from '../models/plan.model';
 import { BibleTextService } from './bible-text.service';
 
 const VERSE_MAP = new Map(ChapterWithVerses.flatMap(b => b.chapters.map(c => [c.chapter, c.verses] as const)));
+
+export const CONTINUE_READING_LOCATION_KEY = 'bible-planner-continue-reading-location';
+export const PLAN_SCROLL_STATE_KEY = 'bible-planner-plan-scroll-state';
 
 @Injectable({
   providedIn: 'root',
@@ -52,6 +55,45 @@ export class Utils {
     const weeks = this.getActivePlan();
     return weeks.flatMap(w => w.days.flatMap(d => d.chapters));
   });
+
+  planVerseProgress = computed(() => {
+    const readChapters = this.readSet();
+    const planChapters = new Set(this.planChaptersOrdered());
+    let readVerses = 0;
+    let totalVerses = 0;
+
+    for (const chapter of planChapters) {
+      const verses = VERSE_MAP.get(chapter) ?? 0;
+      totalVerses += verses;
+      if (readChapters.has(chapter)) readVerses += verses;
+    }
+
+    return { readVerses, totalVerses };
+  });
+
+  versesPerDay = computed(() => {
+    const config = this.customPlanConfig();
+    const totalDays = config ? config.days * (config.places ?? 1) : 0;
+    if (totalDays <= 0) return 0;
+
+    const totalVerses = this.planChaptersOrdered().reduce(
+      (sum, chapter) => sum + (VERSE_MAP.get(chapter) ?? 0),
+      0
+    );
+    return totalVerses / totalDays;
+  });
+
+  chapterPortionCount(chapter: string): number {
+    return getChapterPortionCount(VERSE_MAP.get(chapter) ?? 0, this.versesPerDay());
+  }
+
+  readingPortionCount(chapters: string[]): number {
+    const verses = chapters.reduce(
+      (sum, chapter) => sum + (VERSE_MAP.get(chapter) ?? 0),
+      0
+    );
+    return getChapterPortionCount(verses, this.versesPerDay());
+  }
 
   constructor() {
     if (!isPlatformBrowser(this.platformId)) return;
@@ -232,18 +274,7 @@ export class Utils {
   }
 
   readPercentage() {
-    const readChapters = this.readSet();
-    const planChapters = new Set(
-      this.customPlan().flatMap(week => week.days.flatMap(day => day.chapters))
-    );
-    if (planChapters.size === 0) return 0;
-    let readVerses = 0;
-    let totalVerses = 0;
-    for (const ch of planChapters) {
-      const v = VERSE_MAP.get(ch) ?? 0;
-      totalVerses += v;
-      if (readChapters.has(ch)) readVerses += v;
-    }
+    const { readVerses, totalVerses } = this.planVerseProgress();
     if (totalVerses === 0) return 0;
     return Number.parseFloat((readVerses / totalVerses * 100).toFixed(2));
   }
@@ -276,21 +307,23 @@ export class Utils {
     const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24)) + 1;
 
     const plan = this.getActivePlan();
-    const totalReadingDays = plan.reduce((sum, w) => sum + w.days.length, 0);
     const places = this.customPlanConfig()?.places ?? 1;
     const expectedSlots = diffDays * places;
 
-    let daysRead = 0;
+    let completedReadingPortions = 0;
+    let totalReadingPortions = 0;
     for (const week of plan) {
       for (const day of week.days) {
+        const portions = this.readingPortionCount(day.chapters);
+        totalReadingPortions += portions;
         if (day.chapters.every((ch: string) => this.readSet().has(ch))) {
-          daysRead++;
+          completedReadingPortions += portions;
         }
       }
     }
 
-    const rawDiff = Math.round(daysRead - expectedSlots);
-    const diff = Math.max(-totalReadingDays, Math.min(totalReadingDays, rawDiff));
+    const rawDiff = Math.round(completedReadingPortions - expectedSlots);
+    const diff = Math.max(-totalReadingPortions, Math.min(totalReadingPortions, rawDiff));
     const { step, stepType } = this.resolveStep(diff);
 
     const todayReading = 'Apasă pentru a continua citirea';

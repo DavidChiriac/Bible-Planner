@@ -31,6 +31,8 @@ describe('Plans history book summary', () => {
           activeStartDate: () => new Date(2026, 0, 1),
           customPlan: () => [{ days: [{ chapters: ['Geneza 1'] }] }],
           isChapterRead: () => true,
+          chapterPortionCount: () => 1,
+          readingPortionCount: () => 1,
         } },
         { provide: I18nService, useValue: {} },
         { provide: Router, useValue: {} },
@@ -96,6 +98,132 @@ describe('Plans history book summary', () => {
   });
 });
 
+describe('Plans continue reading location', () => {
+  const plan = [
+    { week: 1, label: 'Geneza 1', days: [{ chapters: ['Geneza 1'], label: 'Geneza 1' }] },
+    { week: 2, label: 'Geneza 2', days: [{ chapters: ['Geneza 2'], label: 'Geneza 2' }] },
+  ];
+  const utils = {
+    loading: signal(true),
+    customPlanConfig: signal({ books: ['Geneza'], days: 2 }),
+    customPlan: () => plan,
+    favouriteWeeks: signal<number[]>([]),
+    readSet: signal(new Set<string>()),
+    countDaysReadInAWeek: jest.fn(() => 0),
+    isChapterRead: jest.fn(() => false),
+    chapterPortionCount: jest.fn(() => 1),
+    readingPortionCount: jest.fn(() => 1),
+  };
+  const router = { navigate: jest.fn() };
+  let plans: Plans;
+
+  beforeEach(() => {
+    sessionStorage.clear();
+    jest.clearAllMocks();
+    utils.favouriteWeeks.set([1]);
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: Utils, useValue: utils },
+        { provide: I18nService, useValue: {} },
+        { provide: Router, useValue: router },
+        { provide: FirebaseService, useValue: { getPlanHistory$: () => of([]) } },
+      ],
+    });
+    plans = TestBed.runInInjectionContext(() => new Plans());
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    document.body.innerHTML = '';
+    sessionStorage.clear();
+  });
+
+  it('continues at the last plan chapter even when another week is bookmarked', () => {
+    const target = document.createElement('div');
+    target.id = 'day-2-0';
+    target.getBoundingClientRect = jest.fn(() => ({
+      top: 300,
+      bottom: 400,
+      left: 0,
+      right: 100,
+      width: 100,
+      height: 100,
+      x: 0,
+      y: 300,
+      toJSON: () => ({}),
+    }));
+    document.body.append(target);
+    jest.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
+      callback(0);
+      return 0;
+    });
+    jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+
+    plans.readChapter('Geneza 2');
+    plans.goToNextTargetWeek();
+
+    expect(plans.openWeeks()).toContain(2);
+    expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
+
+    document.body.removeChild(target);
+  });
+});
+
+describe('Plans weighted progress status', () => {
+  const readSet = signal(new Set<string>());
+  const activeStartDate = signal(new Date());
+  const config = { books: ['Psalmii'], days: 1, places: 3 };
+  const utils = {
+    loading: signal(true),
+    customPlanConfig: signal(config),
+    activeStartDate,
+    customPlan: () => [{
+      week: 1,
+      label: 'Psalmii 119',
+      days: [{ chapters: ['Psalmii 119'], label: 'Psalmii 119' }],
+    }],
+    favouriteWeeks: signal<number[]>([]),
+    readSet,
+    isChapterRead: (chapter: string) => readSet().has(chapter),
+    countDaysReadInAWeek: jest.fn(() => 0),
+    readingPortionCount: jest.fn(() => 5),
+    chapterPortionCount: jest.fn(() => 5),
+  };
+  let plans: Plans;
+
+  beforeEach(() => {
+    readSet.set(new Set());
+    activeStartDate.set(new Date());
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: Utils, useValue: utils },
+        { provide: I18nService, useValue: {} },
+        { provide: Router, useValue: { navigate: jest.fn() } },
+        { provide: FirebaseService, useValue: { getPlanHistory$: () => of([]) } },
+      ],
+    });
+    plans = TestBed.runInInjectionContext(() => new Plans());
+  });
+
+  it('counts a multi-portion Psalm as multiple completed reading slots', () => {
+    expect(plans.currentStatus()).toEqual({
+      sign: -1,
+      days: 1,
+      numerator: 0,
+      denominator: 3,
+    });
+
+    readSet.set(new Set(['Psalmii 119']));
+
+    expect(plans.currentStatus()).toEqual({
+      sign: 1,
+      days: 0,
+      numerator: 2,
+      denominator: 3,
+    });
+  });
+});
+
 describe('Plans ignored chapter notification', () => {
   it('keeps the notification visible when completing the plan hides chapter entry', () => {
     const completed = signal(false);
@@ -112,6 +240,7 @@ describe('Plans ignored chapter notification', () => {
           readPercentage: () => completed() ? 100 : 0,
           readSet: () => new Set(),
           favouriteWeeks: () => [],
+          readingPortionCount: () => 1,
         } },
         { provide: I18nService, useValue: {
           t: (key: string, params?: Record<string, string | number>) => params?.['chapters'] ?? key,

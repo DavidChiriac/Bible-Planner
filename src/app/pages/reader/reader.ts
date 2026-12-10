@@ -7,7 +7,7 @@ import { FormsModule } from '@angular/forms';
 import { Dialog } from 'primeng/dialog';
 import { MultiSelect } from 'primeng/multiselect';
 import { QuillModule } from 'ngx-quill';
-import { Utils } from '../../shared/services/utils.service';
+import { CONTINUE_READING_LOCATION_KEY, PLAN_SCROLL_STATE_KEY, Utils } from '../../shared/services/utils.service';
 import { BibleTextService, BibleChapter, TRANSLATIONS, TRANSLATION_LANGUAGES, getBookNameByNumber, stripHtml } from '../../shared/services/bible-text.service';
 import { FirebaseService } from '../../shared/services/firebase.service';
 import { NotesService } from '../notes/notes.service';
@@ -60,6 +60,7 @@ export class Reader implements AfterViewChecked {
   noteSaving = signal(false);
 
   private pendingScrollVerse: number | null = null;
+  private chapterLoadVersion = 0;
 
   translations = TRANSLATIONS;
   languages = TRANSLATION_LANGUAGES;
@@ -116,8 +117,13 @@ export class Reader implements AfterViewChecked {
         const ch = params['chapter'];
         this.planMode.set(params['source'] === 'plan');
         this.refStack.set(params['refStack'] ? JSON.parse(params['refStack']) : []);
+        if (ch) this.savePlanReadingLocation(ch);
         const verse = params['verse'] ? Number(params['verse']) : null;
         if (ch) {
+          if (ch !== this.chapterLabel()) {
+            this.openRefs.set(new Set());
+            this.selectedVerses.set(new Set());
+          }
           this.chapterLabel.set(ch);
           if (this.utils.selectedTranslation()) {
             this.loadChapter(ch);
@@ -148,16 +154,54 @@ export class Reader implements AfterViewChecked {
   }
 
   private async loadChapter(label: string) {
+    const loadVersion = ++this.chapterLoadVersion;
     this.loading.set(true);
     this.error.set(false);
+    this.chapter.set(null);
 
     const result = await this.bibleText.getChapter(label);
+    if (loadVersion !== this.chapterLoadVersion || label !== this.chapterLabel()) return;
     if (result) {
       this.chapter.set(result);
     } else {
       this.error.set(true);
     }
     this.loading.set(false);
+  }
+
+  private savePlanReadingLocation(chapter: string): void {
+    if (!this.planMode()
+      || !this.utils.planChaptersOrdered().includes(chapter)
+      || typeof sessionStorage === 'undefined') return;
+
+    for (const week of this.utils.customPlan()) {
+      const targetDay = week.days.findIndex(day => day.chapters.includes(chapter));
+      if (targetDay < 0) continue;
+
+      sessionStorage.setItem(CONTINUE_READING_LOCATION_KEY, chapter);
+
+      let openWeeks: number[] = [];
+      const savedState = sessionStorage.getItem(PLAN_SCROLL_STATE_KEY);
+      if (savedState) {
+        try {
+          const parsed = JSON.parse(savedState) as { openWeeks?: unknown };
+          if (Array.isArray(parsed.openWeeks)
+            && parsed.openWeeks.every(value => typeof value === 'number')) {
+            openWeeks = parsed.openWeeks;
+          }
+        } catch {
+          openWeeks = [];
+        }
+      }
+
+      if (!openWeeks.includes(week.week)) openWeeks.push(week.week);
+      sessionStorage.setItem(PLAN_SCROLL_STATE_KEY, JSON.stringify({
+        openWeeks,
+        targetWeek: week.week,
+        targetDay,
+      }));
+      return;
+    }
   }
 
   async onTranslationChange(translationId: string) {
@@ -291,6 +335,8 @@ export class Reader implements AfterViewChecked {
   onVersesClick(event: MouseEvent) {
     const target = event.target as HTMLElement;
 
+    if (target.closest('.ref-toggle')) return;
+
     // Handle <a> clicks inside verse comments or popup → show preview dialog
     if (target.tagName === 'A' && (target.closest('.verse-comment') || target.closest('.ref-popup'))) {
       event.preventDefault();
@@ -369,6 +415,8 @@ export class Reader implements AfterViewChecked {
     const popup = this.refPopup();
     if (!popup) return;
     this.refPopup.set(null);
+    this.openRefs.set(new Set());
+    this.selectedVerses.set(new Set());
 
     const queryParams: Record<string, string> = { chapter: popup.label };
     if (popup.verseNr) queryParams['verse'] = String(popup.verseNr);
@@ -384,6 +432,8 @@ export class Reader implements AfterViewChecked {
     if (stack.length === 0) return;
     const target = stack.at(-1)!;
     const newStack = stack.slice(0, -1);
+    this.openRefs.set(new Set());
+    this.selectedVerses.set(new Set());
     const queryParams: Record<string, string> = { chapter: target };
     if (newStack.length > 0) queryParams['refStack'] = JSON.stringify(newStack);
     if (this.planMode()) queryParams['source'] = 'plan';
@@ -395,6 +445,8 @@ export class Reader implements AfterViewChecked {
     const stack = this.refStack();
     if (stack.length === 0) return;
     const target = stack[0];
+    this.openRefs.set(new Set());
+    this.selectedVerses.set(new Set());
     const queryParams: Record<string, string> = { chapter: target };
     if (this.planMode()) queryParams['source'] = 'plan';
     this.openRefs.set(new Set());

@@ -1,4 +1,10 @@
-import { PlanGeneratorService, getVerseCount, CustomPlanConfig } from './plan-generator.service';
+import {
+  PlanGeneratorService,
+  getVerseCount,
+  getVersePortionWeight,
+  partitionChaptersByVerseCount,
+  CustomPlanConfig,
+} from './plan-generator.service';
 
 jest.mock('@angular/fire/auth', () => ({}));
 jest.mock('@angular/fire/database', () => ({}));
@@ -24,6 +30,35 @@ describe('PlanGeneratorService', () => {
 
     it('returns 0 for unknown chapter', () => {
       expect(getVerseCount('Unknown 999')).toBe(0);
+    });
+  });
+
+  describe('getVersePortionWeight', () => {
+    it('counts long chapters as multiple portions and short chapters fractionally', () => {
+      expect(getVersePortionWeight(72, 39)).toBe(2);
+      expect(getVersePortionWeight(117, 39)).toBe(3);
+      expect(getVersePortionWeight(5, 39)).toBeCloseTo(5 / 39);
+    });
+
+    it('returns zero for no verses and one for invalid rates with verses', () => {
+      expect(getVersePortionWeight(0, 39)).toBe(0);
+      expect(getVersePortionWeight(72, 0)).toBe(1);
+    });
+  });
+
+  describe('partitionChaptersByVerseCount', () => {
+    it('balances adjacent Psalms instead of putting 71 verses before a 5-verse day', () => {
+      const days = partitionChaptersByVerseCount(
+        ['Psalmii 68', 'Psalmii 69', 'Psalmii 70'],
+        2
+      );
+
+      expect(days).toEqual([
+        ['Psalmii 68'],
+        ['Psalmii 69', 'Psalmii 70'],
+      ]);
+      expect(days.map(day => day.reduce((sum, chapter) => sum + getVerseCount(chapter), 0)))
+        .toEqual([35, 41]);
     });
   });
 
@@ -99,6 +134,56 @@ describe('PlanGeneratorService', () => {
       expect(allChapters.length).toBe(50);
     });
 
+    it('balances Psalms 68–70 instead of pairing 71 verses with a 5-verse day', () => {
+      const days = service.generate({ books: ['Psalmii'], days: 60 })
+        .flatMap(week => week.days);
+
+      expect(days.find(day => day.chapters.includes('Psalmii 68'))?.chapters)
+        .toEqual(['Psalmii 68']);
+      expect(days.find(day => day.chapters.includes('Psalmii 69'))?.chapters)
+        .toEqual(['Psalmii 69', 'Psalmii 70']);
+    });
+
+    it.each([false, true])(
+      'does not assign Psalms excess days by rounding every short Psalm up separately (groupByBook=%s)',
+      groupByBook => {
+        const groups = service.generate({
+          books: ['Geneza', 'Psalmii'],
+          days: 60,
+          groupByBook,
+        });
+        const days = groups.flatMap(group => group.days);
+        const psalmDays = days.filter(day => day.chapters.some(chapter => chapter.startsWith('Psalmii ')));
+
+        expect(psalmDays).toHaveLength(37);
+        expect(days).toHaveLength(60);
+      }
+    );
+
+    it.each([false, true])(
+      'keeps the configured schedule length and verse pace balanced (groupByBook=%s)',
+      groupByBook => {
+        const days = service.generate({
+          books: ['Geneza', 'Psalmii'],
+          days: 30,
+          places: 3,
+          groupByBook,
+        }).flatMap(group => group.days);
+        const totalVerses = days.reduce(
+          (sum, day) => sum + day.chapters.reduce((daySum, chapter) => daySum + getVerseCount(chapter), 0),
+          0
+        );
+        const elapsedSlots = Math.round(days.length * 0.17);
+        const elapsedVerses = days.slice(0, elapsedSlots).reduce(
+          (sum, day) => sum + day.chapters.reduce((daySum, chapter) => daySum + getVerseCount(chapter), 0),
+          0
+        );
+
+        expect(days).toHaveLength(90);
+        expect(Math.abs(elapsedVerses / totalVerses - elapsedSlots / days.length)).toBeLessThan(0.02);
+      }
+    );
+
     it('cumulates consecutive short books in grouped plans', () => {
       const plan = service.generate({
         books: ['2 Ioan', '3 Ioan', 'Iuda'],
@@ -108,9 +193,9 @@ describe('PlanGeneratorService', () => {
       });
 
       const allDays = plan.flatMap(group => group.days);
-      expect(allDays).toHaveLength(1);
-      expect(allDays[0].chapters).toEqual(['2 Ioan 1', '3 Ioan 1', 'Iuda 1']);
-      expect(allDays[0].label).toBe('2 Ioan 1, 3 Ioan 1, Iuda 1');
+      expect(allDays).toHaveLength(2);
+      expect(allDays.flatMap(day => day.chapters)).toEqual(['2 Ioan 1', '3 Ioan 1', 'Iuda 1']);
+      expect(allDays[0].label).toBe('2 Ioan 1, 3 Ioan 1');
       expect(plan[0].label).toBe('2 Ioan - Iuda');
     });
 

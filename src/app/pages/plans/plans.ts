@@ -1,5 +1,5 @@
 import { Component, computed, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
-import { Utils } from '../../shared/services/utils.service';
+import { CONTINUE_READING_LOCATION_KEY, PLAN_SCROLL_STATE_KEY, Utils } from '../../shared/services/utils.service';
 import { BIBLE_BOOKS, FirebaseService, PlanHistoryEntry } from '../../shared/services/firebase.service';
 import { OT_END_INDEX } from '../../shared/services/plan-generator.service';
 import { AccordionModule } from 'primeng/accordion';
@@ -40,7 +40,6 @@ export class Plans {
   private readonly firebase = inject(FirebaseService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly planScrollStateKey = 'bible-planner-plan-scroll-state';
   private planScrollRestored = false;
 
   private localDateStr(date: Date): string {
@@ -168,17 +167,22 @@ export class Plans {
 
   weeks = computed(() => this.utils.customPlan());
 
-  numbersOfDaysRead = computed(() => {
-    let readDays = 0;
+  completedReadingPortions = computed(() => {
+    let portions = 0;
 
-    for (const day of this.weeks().flatMap((p) => p.days)) {
+    for (const day of this.weeks().flatMap(plan => plan.days)) {
       if (day.chapters.every((chapter: string) => this.utils.readSet().has(chapter))) {
-        readDays++;
+        portions += this.utils.readingPortionCount(day.chapters);
       }
     }
 
-    return readDays;
+    return portions;
   });
+
+  totalReadingPortions = computed(() =>
+    this.weeks().flatMap(week => week.days)
+      .reduce((total, day) => total + this.utils.readingPortionCount(day.chapters), 0)
+  );
 
   currentStatus = computed(() => {
     const today = new Date();
@@ -192,8 +196,8 @@ export class Plans {
       Math.round(diffInMs / (1000 * 60 * 60 * 24)) + 1;
 
     const places = this.utils.customPlanConfig()?.places ?? 1;
-    const totalSlots = this.weeks().reduce((sum, w) => sum + w.days.length, 0);
-    const rawDiff = Math.round(this.numbersOfDaysRead() - elapsedDays * places);
+    const totalSlots = this.totalReadingPortions();
+    const rawDiff = Math.round(this.completedReadingPortions() - elapsedDays * places);
     const clampedDiff = Math.max(-totalSlots, Math.min(totalSlots, rawDiff));
 
     const absDiff = Math.abs(clampedDiff);
@@ -308,6 +312,15 @@ export class Plans {
   });
 
   goToNextTargetWeek(): void {
+    const savedLocation = this.getContinueReadingLocation();
+    if (savedLocation) {
+      this.openWeeks.update(weeks =>
+        weeks.includes(savedLocation.targetWeek) ? weeks : [...weeks, savedLocation.targetWeek]
+      );
+      this.scrollToDay(savedLocation.targetWeek, savedLocation.targetDay);
+      return;
+    }
+
     const bookmarked = this.bookmarkedWeeksForPlan();
 
     if (bookmarked.length) {
@@ -359,12 +372,49 @@ export class Plans {
     });
   }
 
+  private scrollToDay(targetWeek: number, targetDay: number): void {
+    if (typeof window === 'undefined') return;
+
+    let attempts = 0;
+    const centerTarget = () => {
+      requestAnimationFrame(() => {
+        const dayElement = document.getElementById(`day-${targetWeek}-${targetDay}`);
+        if (!dayElement || dayElement.getBoundingClientRect().height === 0) {
+          if (attempts++ < 60) setTimeout(centerTarget, 50);
+          return;
+        }
+
+        const rect = dayElement.getBoundingClientRect();
+        const targetTop = window.scrollY + rect.top - (window.innerHeight - rect.height) / 2;
+        window.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+      });
+    };
+
+    this.afterRender(centerTarget);
+  }
+
+  private getContinueReadingLocation(): { targetWeek: number; targetDay: number } | null {
+    if (typeof sessionStorage === 'undefined') return null;
+
+    const chapter = sessionStorage.getItem(CONTINUE_READING_LOCATION_KEY);
+    if (!chapter) return null;
+
+    const location = this.findChapterLocation(chapter);
+    if (!location) sessionStorage.removeItem(CONTINUE_READING_LOCATION_KEY);
+    return location;
+  }
+
+  private saveContinueReadingLocation(chapter: string): void {
+    if (typeof sessionStorage === 'undefined' || !this.findChapterLocation(chapter)) return;
+    sessionStorage.setItem(CONTINUE_READING_LOCATION_KEY, chapter);
+  }
+
   private savePlanScrollState(targetWeek?: number, targetDay?: number): void {
     if (typeof window === 'undefined' || typeof sessionStorage === 'undefined') return;
     const target = targetWeek !== undefined && targetDay !== undefined
       ? { targetWeek, targetDay }
       : this.findFirstPlanLocation();
-    sessionStorage.setItem(this.planScrollStateKey, JSON.stringify({
+    sessionStorage.setItem(PLAN_SCROLL_STATE_KEY, JSON.stringify({
       openWeeks: this.openWeeks(),
       ...target,
     }));
@@ -394,7 +444,7 @@ export class Plans {
   } | null {
     if (typeof sessionStorage === 'undefined') return null;
     try {
-      const saved = sessionStorage.getItem(this.planScrollStateKey);
+      const saved = sessionStorage.getItem(PLAN_SCROLL_STATE_KEY);
       if (!saved) return null;
       const state = JSON.parse(saved) as {
         openWeeks: number[];
@@ -421,7 +471,7 @@ export class Plans {
         const dayElement = document.getElementById(`day-${targetWeek}-${targetDay}`);
         if (!dayElement || dayElement.getBoundingClientRect().height === 0) {
           if (attempts++ < 60) setTimeout(centerTarget, 50);
-          else sessionStorage.removeItem(this.planScrollStateKey);
+          else sessionStorage.removeItem(PLAN_SCROLL_STATE_KEY);
           return;
         }
 
@@ -435,7 +485,7 @@ export class Plans {
         setTimeout(center, 250);
         setTimeout(() => {
           center();
-          sessionStorage.removeItem(this.planScrollStateKey);
+          sessionStorage.removeItem(PLAN_SCROLL_STATE_KEY);
         }, 700);
       });
     };
@@ -467,6 +517,7 @@ export class Plans {
 
   readChapter(chapter: string) {
     const location = this.findChapterLocation(chapter);
+    this.saveContinueReadingLocation(chapter);
     this.savePlanScrollState(location?.targetWeek, location?.targetDay);
     this.router.navigate(['/reader'], { queryParams: { chapter, source: 'plan' } });
   }
@@ -494,8 +545,14 @@ export class Plans {
     this.savingCompletion.set(true);
 
     const allChapters = this.weeks().flatMap(w => w.days.flatMap(d => d.chapters));
-    const totalChapters = allChapters.length;
-    const chaptersRead = allChapters.filter(ch => this.utils.isChapterRead(ch)).length;
+    const totalChapters = allChapters.reduce(
+      (total, chapter) => total + this.utils.chapterPortionCount(chapter),
+      0
+    );
+    const chaptersRead = allChapters.reduce(
+      (total, chapter) => total + (this.utils.isChapterRead(chapter) ? this.utils.chapterPortionCount(chapter) : 0),
+      0
+    );
     const startDate = this.utils.activeStartDate();
 
     if (totalChapters > 0) {
