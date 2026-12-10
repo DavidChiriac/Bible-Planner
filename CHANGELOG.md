@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [4.2.2](https://github.com/davidchiriac/Bible-Planner/compare/v4.2.1...v4.2.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **component:** some bugfixes and optimizations ([948ce73](https://github.com/davidchiriac/Bible-Planner/commit/948ce7331ca9c4593c72c296c6309aec8bde66c5))
+
 ### [4.2.1](https://github.com/davidchiriac/Bible-Planner/compare/v4.2.0...v4.2.1) (2026-12-03)
 
 
