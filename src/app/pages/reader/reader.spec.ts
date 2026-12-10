@@ -6,11 +6,7 @@ import { BehaviorSubject } from 'rxjs';
 import { BibleTextService } from '../../shared/services/bible-text.service';
 import { FirebaseService } from '../../shared/services/firebase.service';
 import { I18nService } from '../../shared/services/i18n.service';
-import {
-  CONTINUE_READING_LOCATION_KEY,
-  PLAN_SCROLL_STATE_KEY,
-  Utils,
-} from '../../shared/services/utils.service';
+import { PLAN_SCROLL_STATE_KEY, Utils } from '../../shared/services/utils.service';
 import { NotesService } from '../notes/notes.service';
 import { Reader } from './reader';
 
@@ -122,8 +118,7 @@ describe('Reader reference navigation', () => {
     expect(reader.selectedVerses()).toEqual(new Set());
   });
 
-  it('updates the continue-reading location when navigating within the plan', () => {
-    sessionStorage.setItem(CONTINUE_READING_LOCATION_KEY, 'Geneza 1');
+  it('updates the return scroll target when navigating within the plan', () => {
     sessionStorage.setItem(PLAN_SCROLL_STATE_KEY, JSON.stringify({
       openWeeks: [1],
       targetWeek: 1,
@@ -132,7 +127,6 @@ describe('Reader reference navigation', () => {
 
     queryParams.next({ chapter: 'Geneza 2', source: 'plan' });
 
-    expect(sessionStorage.getItem(CONTINUE_READING_LOCATION_KEY)).toBe('Geneza 2');
     expect(JSON.parse(sessionStorage.getItem(PLAN_SCROLL_STATE_KEY)!)).toEqual({
       openWeeks: [1],
       targetWeek: 1,
@@ -140,12 +134,20 @@ describe('Reader reference navigation', () => {
     });
   });
 
-  it('does not replace the plan location with a chapter opened from a reference', () => {
-    sessionStorage.setItem(CONTINUE_READING_LOCATION_KEY, 'Geneza 1');
+  it('does not replace the plan scroll target with a chapter opened from a reference', () => {
+    sessionStorage.setItem(PLAN_SCROLL_STATE_KEY, JSON.stringify({
+      openWeeks: [1],
+      targetWeek: 1,
+      targetDay: 0,
+    }));
 
     queryParams.next({ chapter: 'Exodul 2', source: 'plan' });
 
-    expect(sessionStorage.getItem(CONTINUE_READING_LOCATION_KEY)).toBe('Geneza 1');
+    expect(JSON.parse(sessionStorage.getItem(PLAN_SCROLL_STATE_KEY)!)).toEqual({
+      openWeeks: [1],
+      targetWeek: 1,
+      targetDay: 0,
+    });
   });
 
   it('does not select a verse when its reference toggle is clicked', () => {

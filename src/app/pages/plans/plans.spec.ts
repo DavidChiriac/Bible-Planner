@@ -98,7 +98,7 @@ describe('Plans history book summary', () => {
   });
 });
 
-describe('Plans continue reading location', () => {
+describe('Plans favorite week navigation', () => {
   const plan = [
     { week: 1, label: 'Geneza 1', days: [{ chapters: ['Geneza 1'], label: 'Geneza 1' }] },
     { week: 2, label: 'Geneza 2', days: [{ chapters: ['Geneza 2'], label: 'Geneza 2' }] },
@@ -107,7 +107,7 @@ describe('Plans continue reading location', () => {
     loading: signal(true),
     customPlanConfig: signal({ books: ['Geneza'], days: 2 }),
     customPlan: () => plan,
-    favouriteWeeks: signal<number[]>([]),
+    favouriteWeeks: signal<number[]>([1, 2]),
     readSet: signal(new Set<string>()),
     countDaysReadInAWeek: jest.fn(() => 0),
     isChapterRead: jest.fn(() => false),
@@ -120,7 +120,6 @@ describe('Plans continue reading location', () => {
   beforeEach(() => {
     sessionStorage.clear();
     jest.clearAllMocks();
-    utils.favouriteWeeks.set([1]);
     TestBed.configureTestingModule({
       providers: [
         { provide: Utils, useValue: utils },
@@ -138,34 +137,34 @@ describe('Plans continue reading location', () => {
     sessionStorage.clear();
   });
 
-  it('continues at the last plan chapter even when another week is bookmarked', () => {
-    const target = document.createElement('div');
-    target.id = 'day-2-0';
-    target.getBoundingClientRect = jest.fn(() => ({
-      top: 300,
-      bottom: 400,
-      left: 0,
-      right: 100,
-      width: 100,
-      height: 100,
-      x: 0,
-      y: 300,
-      toJSON: () => ({}),
-    }));
-    document.body.append(target);
+  it('cycles favorite weeks instead of jumping to the last chapter opened', () => {
+    for (const [week, top] of [[1, 300], [2, 500]]) {
+      const target = document.createElement('div');
+      target.id = `week-${week}`;
+      target.getBoundingClientRect = jest.fn(() => ({
+        top,
+        bottom: top + 100,
+        left: 0,
+        right: 100,
+        width: 100,
+        height: 100,
+        x: 0,
+        y: top,
+        toJSON: () => ({}),
+      }));
+      document.body.append(target);
+    }
     jest.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
       callback(0);
       return 0;
     });
     jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
 
-    plans.readChapter('Geneza 2');
+    plans.goToNextTargetWeek();
     plans.goToNextTargetWeek();
 
-    expect(plans.openWeeks()).toContain(2);
-    expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
-
-    document.body.removeChild(target);
+    expect(window.scrollTo).toHaveBeenNthCalledWith(1, { top: 240, behavior: 'smooth' });
+    expect(window.scrollTo).toHaveBeenNthCalledWith(2, { top: 440, behavior: 'smooth' });
   });
 });
 

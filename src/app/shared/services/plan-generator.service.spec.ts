@@ -2,6 +2,7 @@ import {
   PlanGeneratorService,
   getVerseCount,
   getVersePortionWeight,
+  getChapterPortionCount,
   partitionChaptersByVerseCount,
   CustomPlanConfig,
 } from './plan-generator.service';
@@ -35,9 +36,20 @@ describe('PlanGeneratorService', () => {
 
   describe('getVersePortionWeight', () => {
     it('counts long chapters as multiple portions and short chapters fractionally', () => {
+      expect(getVersePortionWeight(40, 39)).toBe(1);
       expect(getVersePortionWeight(72, 39)).toBe(2);
       expect(getVersePortionWeight(117, 39)).toBe(3);
       expect(getVersePortionWeight(5, 39)).toBeCloseTo(5 / 39);
+    });
+
+    describe('getChapterPortionCount', () => {
+      it('rounds to the nearest portion without inflating days slightly above the target', () => {
+        expect(getChapterPortionCount(39, 39)).toBe(1);
+        expect(getChapterPortionCount(40, 39)).toBe(1);
+        expect(getChapterPortionCount(72, 39)).toBe(2);
+        expect(getChapterPortionCount(117, 39)).toBe(3);
+        expect(getChapterPortionCount(176, 39)).toBe(5);
+      });
     });
 
     it('returns zero for no verses and one for invalid rates with verses', () => {
@@ -159,6 +171,19 @@ describe('PlanGeneratorService', () => {
         expect(days).toHaveLength(60);
       }
     );
+
+    it('allocates more days to books whose long chapters count as multiple portions', () => {
+      const plan = service.generate({
+        books: ['2 Samuel', 'Neemia'],
+        days: 20,
+        groupByBook: true,
+      });
+
+      expect(plan.map(group => [group.book, group.days.length])).toEqual([
+        ['2 Samuel', 13],
+        ['Neemia', 7],
+      ]);
+    });
 
     it.each([false, true])(
       'keeps the configured schedule length and verse pace balanced (groupByBook=%s)',

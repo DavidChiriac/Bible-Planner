@@ -7,7 +7,7 @@ import { FormsModule } from '@angular/forms';
 import { Dialog } from 'primeng/dialog';
 import { MultiSelect } from 'primeng/multiselect';
 import { QuillModule } from 'ngx-quill';
-import { CONTINUE_READING_LOCATION_KEY, PLAN_SCROLL_STATE_KEY, Utils } from '../../shared/services/utils.service';
+import { PLAN_SCROLL_STATE_KEY, Utils } from '../../shared/services/utils.service';
 import { BibleTextService, BibleChapter, TRANSLATIONS, TRANSLATION_LANGUAGES, getBookNameByNumber, stripHtml } from '../../shared/services/bible-text.service';
 import { FirebaseService } from '../../shared/services/firebase.service';
 import { NotesService } from '../notes/notes.service';
@@ -117,7 +117,7 @@ export class Reader implements AfterViewChecked {
         const ch = params['chapter'];
         this.planMode.set(params['source'] === 'plan');
         this.refStack.set(params['refStack'] ? JSON.parse(params['refStack']) : []);
-        if (ch) this.savePlanReadingLocation(ch);
+        if (ch) this.savePlanScrollLocation(ch);
         const verse = params['verse'] ? Number(params['verse']) : null;
         if (ch) {
           if (ch !== this.chapterLabel()) {
@@ -169,7 +169,7 @@ export class Reader implements AfterViewChecked {
     this.loading.set(false);
   }
 
-  private savePlanReadingLocation(chapter: string): void {
+  private savePlanScrollLocation(chapter: string): void {
     if (!this.planMode()
       || !this.utils.planChaptersOrdered().includes(chapter)
       || typeof sessionStorage === 'undefined') return;
@@ -177,8 +177,6 @@ export class Reader implements AfterViewChecked {
     for (const week of this.utils.customPlan()) {
       const targetDay = week.days.findIndex(day => day.chapters.includes(chapter));
       if (targetDay < 0) continue;
-
-      sessionStorage.setItem(CONTINUE_READING_LOCATION_KEY, chapter);
 
       let openWeeks: number[] = [];
       const savedState = sessionStorage.getItem(PLAN_SCROLL_STATE_KEY);

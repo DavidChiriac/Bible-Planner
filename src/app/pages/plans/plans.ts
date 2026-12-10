@@ -1,5 +1,5 @@
 import { Component, computed, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
-import { CONTINUE_READING_LOCATION_KEY, PLAN_SCROLL_STATE_KEY, Utils } from '../../shared/services/utils.service';
+import { PLAN_SCROLL_STATE_KEY, Utils } from '../../shared/services/utils.service';
 import { BIBLE_BOOKS, FirebaseService, PlanHistoryEntry } from '../../shared/services/firebase.service';
 import { OT_END_INDEX } from '../../shared/services/plan-generator.service';
 import { AccordionModule } from 'primeng/accordion';
@@ -312,15 +312,6 @@ export class Plans {
   });
 
   goToNextTargetWeek(): void {
-    const savedLocation = this.getContinueReadingLocation();
-    if (savedLocation) {
-      this.openWeeks.update(weeks =>
-        weeks.includes(savedLocation.targetWeek) ? weeks : [...weeks, savedLocation.targetWeek]
-      );
-      this.scrollToDay(savedLocation.targetWeek, savedLocation.targetDay);
-      return;
-    }
-
     const bookmarked = this.bookmarkedWeeksForPlan();
 
     if (bookmarked.length) {
@@ -370,43 +361,6 @@ export class Plans {
       top: 0,
       behavior: 'smooth',
     });
-  }
-
-  private scrollToDay(targetWeek: number, targetDay: number): void {
-    if (typeof window === 'undefined') return;
-
-    let attempts = 0;
-    const centerTarget = () => {
-      requestAnimationFrame(() => {
-        const dayElement = document.getElementById(`day-${targetWeek}-${targetDay}`);
-        if (!dayElement || dayElement.getBoundingClientRect().height === 0) {
-          if (attempts++ < 60) setTimeout(centerTarget, 50);
-          return;
-        }
-
-        const rect = dayElement.getBoundingClientRect();
-        const targetTop = window.scrollY + rect.top - (window.innerHeight - rect.height) / 2;
-        window.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
-      });
-    };
-
-    this.afterRender(centerTarget);
-  }
-
-  private getContinueReadingLocation(): { targetWeek: number; targetDay: number } | null {
-    if (typeof sessionStorage === 'undefined') return null;
-
-    const chapter = sessionStorage.getItem(CONTINUE_READING_LOCATION_KEY);
-    if (!chapter) return null;
-
-    const location = this.findChapterLocation(chapter);
-    if (!location) sessionStorage.removeItem(CONTINUE_READING_LOCATION_KEY);
-    return location;
-  }
-
-  private saveContinueReadingLocation(chapter: string): void {
-    if (typeof sessionStorage === 'undefined' || !this.findChapterLocation(chapter)) return;
-    sessionStorage.setItem(CONTINUE_READING_LOCATION_KEY, chapter);
   }
 
   private savePlanScrollState(targetWeek?: number, targetDay?: number): void {
@@ -517,7 +471,6 @@ export class Plans {
 
   readChapter(chapter: string) {
     const location = this.findChapterLocation(chapter);
-    this.saveContinueReadingLocation(chapter);
     this.savePlanScrollState(location?.targetWeek, location?.targetDay);
     this.router.navigate(['/reader'], { queryParams: { chapter, source: 'plan' } });
   }

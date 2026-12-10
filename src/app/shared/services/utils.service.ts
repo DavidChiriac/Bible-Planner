@@ -14,7 +14,6 @@ import { BibleTextService } from './bible-text.service';
 
 const VERSE_MAP = new Map(ChapterWithVerses.flatMap(b => b.chapters.map(c => [c.chapter, c.verses] as const)));
 
-export const CONTINUE_READING_LOCATION_KEY = 'bible-planner-continue-reading-location';
 export const PLAN_SCROLL_STATE_KEY = 'bible-planner-plan-scroll-state';
 
 @Injectable({

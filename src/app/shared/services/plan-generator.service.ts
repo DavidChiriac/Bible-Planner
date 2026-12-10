@@ -74,12 +74,12 @@ export function getVersePortionWeight(verseCount: number, versesPerPortion: numb
   if (verseCount <= 0) return 0;
   if (versesPerPortion <= 0) return 1;
   const portions = verseCount / versesPerPortion;
-  return portions > 1 ? Math.ceil(portions) : portions;
+  return portions >= 1 ? Math.max(1, Math.round(portions)) : portions;
 }
 
 export function getChapterPortionCount(verseCount: number, versesPerPortion: number): number {
   if (verseCount <= 0 || versesPerPortion <= 0) return 1;
-  return Math.max(1, Math.ceil(verseCount / versesPerPortion));
+  return Math.max(1, Math.round(verseCount / versesPerPortion));
 }
 
 export function partitionChaptersByVerseCount(chapters: string[], days: number): string[][] {
@@ -172,7 +172,7 @@ export class PlanGeneratorService {
     return excluded;
   }
 
-  /** Allocate days proportionally by verse volume, then distribute chapters evenly.
+  /** Allocate days proportionally by portion weight, then distribute chapters evenly.
    *  Consecutive small books are merged into groups that share days. */
   private distributeByBookProportion(
     books: { title: string; chapters: string[] }[],
@@ -190,11 +190,13 @@ export class PlanGeneratorService {
       return this.distributeBookChapters(books.flatMap(book => book.chapters), totalDays);
     }
 
-    const groupVerses = groups.map(group =>
-      group.reduce((sum, chapter) => sum + getVerseCount(chapter), 0)
+    const groupPortions = groups.map(group =>
+      group.reduce((sum, chapter) =>
+        sum + getVersePortionWeight(getVerseCount(chapter), avgDailyVerses), 0
+      )
     );
-    const totalGroupVerses = groupVerses.reduce((sum, verses) => sum + verses, 0);
-    const daysPerGroup = this.allocateDays(groupVerses, totalGroupVerses, totalDays);
+    const totalGroupPortions = groupPortions.reduce((sum, portions) => sum + portions, 0);
+    const daysPerGroup = this.allocateDays(groupPortions, totalGroupPortions, totalDays);
 
     // Distribute each group's chapters across its allocated days
     const allDays: { chapters: string[]; label: string }[] = [];
@@ -261,9 +263,9 @@ export class PlanGeneratorService {
   }
 
   /** Largest-remainder allocation with at least one day for each group. */
-  private allocateDays(groupVerses: number[], totalVerses: number, totalDays: number): number[] {
-    const remainingDays = totalDays - groupVerses.length;
-    const exact = groupVerses.map(verses => (verses / totalVerses) * remainingDays);
+  private allocateDays(groupWeights: number[], totalWeight: number, totalDays: number): number[] {
+    const remainingDays = totalDays - groupWeights.length;
+    const exact = groupWeights.map(weight => (weight / totalWeight) * remainingDays);
     const allocated = exact.map(v => 1 + Math.floor(v));
     let remaining = totalDays - allocated.reduce((a, b) => a + b, 0);
 
@@ -321,12 +323,14 @@ export class PlanGeneratorService {
     );
     const avgDailyVerses = totalVerses / totalDays;
     const groups = this.mergeConsecutiveSmallBooks(books, avgDailyVerses);
-    const groupVerses = groups.map(group =>
-      group.reduce((sum, chapter) => sum + getVerseCount(chapter), 0)
+    const groupPortions = groups.map(group =>
+      group.reduce((sum, chapter) =>
+        sum + getVersePortionWeight(getVerseCount(chapter), avgDailyVerses), 0
+      )
     );
     const daysPerGroup = this.allocateDays(
-      groupVerses,
-      groupVerses.reduce((sum, verses) => sum + verses, 0),
+      groupPortions,
+      groupPortions.reduce((sum, portions) => sum + portions, 0),
       totalDays
     );
 
